@@ -18,15 +18,18 @@ package org.springframework.messaging.simp.stomp;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
 import org.junit.Test;
 
+import org.springframework.beans.DirectFieldAccessor;
 import org.springframework.messaging.Message;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
@@ -202,6 +205,19 @@ public class BufferingStompDecoderTests {
 		BufferingStompDecoder stompDecoder = new BufferingStompDecoder(STOMP_DECODER, 128);
 		String payload = "SEND\na:alpha\\\n\nMessage body\0";
 		stompDecoder.decode(toByteBuffer(payload));
+	}
+
+	@Test
+	public void emptyChunksAreIgnored() {
+		BufferingStompDecoder stompDecoder = new BufferingStompDecoder(STOMP_DECODER, 128);
+
+		assertTrue(stompDecoder.decode(toByteBuffer("SEND\ncontent-length:40\n\naaaaa")).isEmpty());
+		for (int i = 0; i < 100; i++) {
+			assertTrue(stompDecoder.decode(toByteBuffer("")).isEmpty());
+		}
+
+		Collection<?> chunks = (Collection<?>) new DirectFieldAccessor(stompDecoder).getPropertyValue("chunks");
+		assertEquals(1, chunks.size());
 	}
 
 	private ByteBuffer toByteBuffer(String chunk) {
