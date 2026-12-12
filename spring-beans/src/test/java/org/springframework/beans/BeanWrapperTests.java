@@ -22,6 +22,8 @@ import java.util.Optional;
 
 import org.junit.Test;
 
+import org.springframework.core.OverridingClassLoader;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.tests.sample.beans.TestBean;
 
 import static org.junit.Assert.*;
@@ -168,6 +170,27 @@ public class BeanWrapperTests extends AbstractPropertyAccessorTests {
 		assertEquals("b", accessor.getPropertyValue("spouse.name"));
 		assertEquals(String.class, accessor.getPropertyDescriptor("name").getPropertyType());
 		assertEquals(String.class, accessor.getPropertyDescriptor("spouse.name").getPropertyType());
+
+		assertFalse(accessor.isReadableProperty("class.package"));
+		assertFalse(accessor.isReadableProperty("class.module"));
+		assertFalse(accessor.isReadableProperty("class.classLoader"));
+		assertTrue(accessor.isReadableProperty("class.name"));
+		assertTrue(accessor.isReadableProperty("class.simpleName"));
+		assertEquals(TestBean.class.getName(), accessor.getPropertyValue("class.name"));
+		assertEquals(TestBean.class.getSimpleName(), accessor.getPropertyValue("class.simpleName"));
+		assertEquals(String.class, accessor.getPropertyDescriptor("class.name").getPropertyType());
+		assertEquals(String.class, accessor.getPropertyDescriptor("class.simpleName").getPropertyType());
+
+		accessor = createAccessor(new DefaultResourceLoader());
+
+		assertFalse(accessor.isReadableProperty("class.package"));
+		assertFalse(accessor.isReadableProperty("class.module"));
+		assertFalse(accessor.isReadableProperty("class.classLoader"));
+		assertTrue(accessor.isReadableProperty("classLoader"));
+		assertTrue(accessor.isWritableProperty("classLoader"));
+		OverridingClassLoader ocl = new OverridingClassLoader(getClass().getClassLoader());
+		accessor.setPropertyValue("classLoader", ocl);
+		assertSame(ocl, accessor.getPropertyValue("classLoader"));
 	}
 
 	@Test
