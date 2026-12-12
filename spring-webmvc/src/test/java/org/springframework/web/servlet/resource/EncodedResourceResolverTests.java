@@ -57,6 +57,8 @@ public class EncodedResourceResolverTests {
 
 	private Cache cache;
 
+	private CachingResourceResolver cachingResolver;
+
 
 	@BeforeClass
 	public static void createGzippedResources() throws IOException {
@@ -86,7 +88,8 @@ public class EncodedResourceResolverTests {
 		versionResolver.setStrategyMap(Collections.singletonMap("/**", new ContentVersionStrategy()));
 
 		List<ResourceResolver> resolvers = new ArrayList<>();
-		resolvers.add(new CachingResourceResolver(this.cache));
+		this.cachingResolver = new CachingResourceResolver(this.cache);
+		resolvers.add(this.cachingResolver);
 		resolvers.add(new EncodedResourceResolver());
 		resolvers.add(versionResolver);
 		resolvers.add(new PathResourceResolver());
@@ -166,7 +169,7 @@ public class EncodedResourceResolverTests {
 		request.addHeader("Accept-Encoding", "x-gzip-unsupported");
 		this.resolver.resolveResource(request, file, this.locations);
 
-		Resource cached = this.cache.get(CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + file, Resource.class);
+		Resource cached = this.cache.get(this.cachingResolver.computeKey(null, file, this.locations), Resource.class);
 		assertNotNull(cached);
 		assertFalse(cached instanceof HttpResource);
 
@@ -188,8 +191,11 @@ public class EncodedResourceResolverTests {
 
 		assertEquals(getResource(file + ".gz").getDescription(), resolved.getDescription());
 		assertTrue(resolved instanceof HttpResource);
+
+		MockHttpServletRequest gzipRequest = new MockHttpServletRequest("GET", "/js/foo.js");
+		gzipRequest.addHeader("Accept-Encoding", "gzip");
 		assertNotNull(this.cache.get(
-				CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + file + "+encoding=gzip", Resource.class));
+				this.cachingResolver.computeKey(gzipRequest, file, this.locations), Resource.class));
 	}
 
 	@Test  // CVE-2026-22741

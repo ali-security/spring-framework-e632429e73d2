@@ -46,6 +46,8 @@ public class GzipResourceResolverTests {
 
 	private Cache cache;
 
+	private CachingResourceResolver cachingResolver;
+
 
 	@BeforeClass
 	public static void createGzippedResources() throws IOException {
@@ -58,7 +60,8 @@ public class GzipResourceResolverTests {
 		this.cache = new ConcurrentMapCache("resourceCache");
 
 		List<ResourceResolver> resolvers = new ArrayList<>();
-		resolvers.add(new CachingResourceResolver(this.cache));
+		this.cachingResolver = new CachingResourceResolver(this.cache);
+		resolvers.add(this.cachingResolver);
 		resolvers.add(new GzipResourceResolver());
 		resolvers.add(new PathResourceResolver());
 		this.resolver = new DefaultResourceResolverChain(resolvers);
@@ -99,7 +102,7 @@ public class GzipResourceResolverTests {
 		request.addHeader("Accept-Encoding", "x-gzip-unsupported");
 		this.resolver.resolveResource(request, file, this.locations);
 
-		Resource cached = this.cache.get(CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + file, Resource.class);
+		Resource cached = this.cache.get(this.cachingResolver.computeKey(null, file, this.locations), Resource.class);
 		assertNotNull(cached);
 		assertFalse(cached instanceof HttpResource);
 
