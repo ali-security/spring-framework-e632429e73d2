@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.zip.GZIPOutputStream;
@@ -144,6 +145,61 @@ public class EncodedResourceResolverTests {
 		assertEquals(getResource(file).getDescription(), resolved.getDescription());
 		assertEquals(getResource(file).getFilename(), resolved.getFilename());
 		assertFalse(resolved instanceof HttpResource);
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveWithCodingContainingSupportedCodingAsSubstring() {
+		String file = "js/foo.js";
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/js/foo.js");
+		request.addHeader("Accept-Encoding", "x-gzip-unsupported");
+		Resource resolved = this.resolver.resolveResource(request, file, this.locations);
+
+		assertEquals(getResource(file).getDescription(), resolved.getDescription());
+		assertFalse(resolved instanceof HttpResource);
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveFromCacheNotPoisonedByCodingContainingSupportedCodingAsSubstring() {
+		// 1. Resolve with an Accept-Encoding coding that only contains "gzip" as a substring
+		String file = "js/foo.js";
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/js/foo.js");
+		request.addHeader("Accept-Encoding", "x-gzip-unsupported");
+		this.resolver.resolveResource(request, file, this.locations);
+
+		Resource cached = this.cache.get(CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + file, Resource.class);
+		assertNotNull(cached);
+		assertFalse(cached instanceof HttpResource);
+
+		// 2. Resolve for a client without Accept-Encoding: must not be served the .gz variant
+		request = new MockHttpServletRequest("GET", "/js/foo.js");
+		Resource resolved = this.resolver.resolveResource(request, file, this.locations);
+
+		assertEquals(getResource(file).getDescription(), resolved.getDescription());
+		assertEquals(getResource(file).getFilename(), resolved.getFilename());
+		assertFalse(resolved instanceof HttpResource);
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveGzippedWithMixedCaseAndParameters() {
+		String file = "js/foo.js";
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/js/foo.js");
+		request.addHeader("Accept-Encoding", "deflate, GZip ; q=0.8");
+		Resource resolved = this.resolver.resolveResource(request, file, this.locations);
+
+		assertEquals(getResource(file + ".gz").getDescription(), resolved.getDescription());
+		assertTrue(resolved instanceof HttpResource);
+		assertNotNull(this.cache.get(
+				CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + file + "+encoding=gzip", Resource.class));
+	}
+
+	@Test  // CVE-2026-22741
+	public void parseAcceptEncoding() {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		assertTrue(EncodedResourceResolver.parseAcceptEncoding(request).isEmpty());
+
+		request.addHeader("Accept-Encoding", " GZIP ; q=0.8 , x-gzip,br;q=1, nobr ");
+		assertEquals(Arrays.asList("gzip", "x-gzip", "br", "nobr"),
+				EncodedResourceResolver.parseAcceptEncoding(request));
 	}
 
 	@Test  // SPR-13149

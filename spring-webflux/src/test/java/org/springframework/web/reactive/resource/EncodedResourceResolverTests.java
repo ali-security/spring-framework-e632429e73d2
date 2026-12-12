@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.zip.GZIPOutputStream;
@@ -58,6 +59,8 @@ public class EncodedResourceResolverTests {
 
 	private List<Resource> locations;
 
+	private Cache cache;
+
 
 	@BeforeClass
 	public static void createGzippedResources() throws IOException {
@@ -81,13 +84,13 @@ public class EncodedResourceResolverTests {
 
 	@Before
 	public void setup() {
-		Cache cache = new ConcurrentMapCache("resourceCache");
+		this.cache = new ConcurrentMapCache("resourceCache");
 
 		VersionResourceResolver versionResolver = new VersionResourceResolver();
 		versionResolver.setStrategyMap(Collections.singletonMap("/**", new ContentVersionStrategy()));
 
 		List<ResourceResolver> resolvers = new ArrayList<>();
-		resolvers.add(new CachingResourceResolver(cache));
+		resolvers.add(new CachingResourceResolver(this.cache));
 		resolvers.add(new EncodedResourceResolver());
 		resolvers.add(versionResolver);
 		resolvers.add(new PathResourceResolver());
@@ -154,6 +157,71 @@ public class EncodedResourceResolverTests {
 		assertEquals(getResource(file).getDescription(), resolved.getDescription());
 		assertEquals(getResource(file).getFilename(), resolved.getFilename());
 		assertFalse(resolved instanceof HttpResource);
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveWithCodingContainingSupportedCodingAsSubstring() {
+
+		MockServerWebExchange exchange = MockServerWebExchange.from(
+				MockServerHttpRequest.get("").header("Accept-Encoding", "x-gzip-unsupported"));
+
+		String file = "js/foo.js";
+		Resource resolved = this.resolver.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+
+		assertEquals(getResource(file).getDescription(), resolved.getDescription());
+		assertFalse(resolved instanceof HttpResource);
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveFromCacheNotPoisonedByCodingContainingSupportedCodingAsSubstring() {
+
+		// 1. Resolve with an Accept-Encoding coding that only contains "gzip" as a substring
+
+		MockServerWebExchange exchange = MockServerWebExchange.from(
+				MockServerHttpRequest.get("").header("Accept-Encoding", "x-gzip-unsupported"));
+
+		String file = "js/foo.js";
+		this.resolver.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+
+		Resource cached = this.cache.get(CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + file, Resource.class);
+		assertNotNull(cached);
+		assertFalse(cached instanceof HttpResource);
+
+		// 2. Resolve for a client without Accept-Encoding: must not be served the .gz variant
+
+		exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/js/foo.js"));
+		Resource resolved = this.resolver.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+
+		assertEquals(getResource(file).getDescription(), resolved.getDescription());
+		assertEquals(getResource(file).getFilename(), resolved.getFilename());
+		assertFalse(resolved instanceof HttpResource);
+	}
+
+	@Test  // CVE-2026-22741
+	public void resolveGzippedWithMixedCaseAndParameters() {
+
+		MockServerWebExchange exchange = MockServerWebExchange.from(
+				MockServerHttpRequest.get("").header("Accept-Encoding", "deflate, GZip ; q=0.8"));
+
+		String file = "js/foo.js";
+		Resource resolved = this.resolver.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+
+		assertEquals(getResource(file + ".gz").getDescription(), resolved.getDescription());
+		assertTrue(resolved instanceof HttpResource);
+		assertNotNull(this.cache.get(
+				CachingResourceResolver.RESOLVED_RESOURCE_CACHE_KEY_PREFIX + file + "+encoding=gzip", Resource.class));
+	}
+
+	@Test  // CVE-2026-22741
+	public void parseAcceptEncoding() {
+
+		MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(""));
+		assertTrue(EncodedResourceResolver.parseAcceptEncoding(exchange).isEmpty());
+
+		exchange = MockServerWebExchange.from(MockServerHttpRequest.get("")
+				.header("Accept-Encoding", " GZIP ; q=0.8 , x-gzip,br;q=1, nobr "));
+		assertEquals(Arrays.asList("gzip", "x-gzip", "br", "nobr"),
+				EncodedResourceResolver.parseAcceptEncoding(exchange));
 	}
 
 	@Test  // SPR-13149
